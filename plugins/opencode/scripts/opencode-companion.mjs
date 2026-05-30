@@ -1,0 +1,190 @@
+#!/usr/bin/env node
+// Thin CLI dispatcher for the opencode companion.
+// Concern-specific logic lives in ./lib/*; this file wires actions to it.
+
+import fs from 'node:fs';
+
+import { parseFlags, parseInvocationArgs, shellSplit } from './lib/args.mjs';
+import {
+  READ_ONLY_AGENT,
+  WRITE_AGENT,
+  WRITE_WORDS,
+  assertTrustedForWrite,
+  findBinary,
+  readAuth,
+  runAuthCheck,
+  runForeground,
+  trustedWorkspaces,
+} from './lib/oc.mjs';
+import { buildReviewContext } from './lib/git.mjs';
+import { findJob, isRunning, listJobs, printJobStatus, startJob } from './lib/jobs.mjs';
+import { jobDir, logDir } from './lib/paths.mjs';
+import { buildReviewPrompt } from './lib/prompts.mjs';
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main().catch((error) => {
+    console.error(`opencode-companion: ${error.message}`);
+    process.exitCode = 1;
+  });
+}
+
+async function main() {
+  const action = process.argv[2] || 'help';
+  const args = parseInvocationArgs(process.argv.slice(3));
+
+  switch (action) {
+    case 'setup':
+      return setup(args);
+    case 'review':
+      return runReview(args, false);
+    case 'adversarial-review':
+      return runReview(args, true);
+    case 'rescue':
+    case 'task':
+      return runRescue(args);
+    case 'status':
+      return status(args);
+    case 'result':
+      return result(args);
+    case 'cancel':
+      return cancel(args);
+    case 'help':
+    default:
+      return help();
+  }
+}
+
+function setup(args) {
+  const flags = parseFlags(args);
+  const binary = findBinary('opencode');
+  const auth = readAuth();
+  let smoke = { status: 'unknown', ok: false, output: null, error: null };
+
+  if (flags.authCheck) {
+    const r = runAuthCheck();
+    smoke = { status: r.ok ? 'ok' : 'failed', ok: r.ok, output: r.output, error: r.error };
+  }
+
+  const trusted = trustedWorkspaces();
+  const ready = Boolean(binary.ok && auth.ok && (!flags.authCheck || smoke.ok));
+  const payload = {
+    ready,
+    binary,
+    auth: { ok: auth.ok, providers: auth.providers, error: auth.error },
+    smokeTest: flags.authCheck ? { status: smoke.status, ok: smoke.ok, error: smoke.error } : { status: 'unknown', ok: false },
+    trustedWorkspaces: trusted === null ? 'unrestricted' : trusted,
+  };
+
+  if (flags.json) {
+    console.log(JSON.stringify(payload, null, 2));
+    return;
+  }
+
+  console.log(`opencode binary: ${binary.ok ? binary.path : `missing (${binary.error})`}`);
+  console.log(`auth: ${auth.ok ? `ok (${auth.providers.join(', ')})` : `missing (${auth.error})`}`);
+  console.log(`smoke test: ${flags.authCheck ? `${smoke.status}${smoke.error ? ` (${smoke.error})` : ''}` : 'skipped (pass --auth-check)'}`);
+  console.log(`write gate: ${trusted === null ? 'unrestricted (set OPENCODE_COMPANION_TRUSTED to restrict)' : `${trusted.length} trusted workspace(s)`}`);
+  console.log(`ready: ${ready}`);
+}
+
+// Build the `opencode run` argument vector for a given agent and prompt.
+function buildAgentArgs(agent, prompt, flags) {
+  const ocArgs = ['run', '--agent', agent];
+  if (flags.json) ocArgs.push('--format', 'json');
+  if (flags.model) ocArgs.push('--model', flags.model);
+  if (flags.continueConversation) ocArgs.push('--continue');
+  if (flags.conversation) ocArgs.push('--session', flags.conversation);
+  ocArgs.push(prompt);
+  return ocArgs;
+}
+
+async function runReview(args, adversarial) {
+  const flags = parseFlags(args);
+  const context = buildReviewContext(flags.base);
+  const extra = flags.positional.join(' ').trim();
+  const prompt = buildReviewPrompt({ adversarial, context, extra });
+  const ocArgs = buildAgentArgs(READ_ONLY_AGENT, prompt, flags);
+
+  if (flags.background) {
+    return startJob(adversarial ? 'adversarial-review' : 'review', ocArgs);
+  }
+
+  return runForeground(ocArgs);
+}
+
+async function runRescue(args) {
+  const flags = parseFlags(args);
+  const task = flags.positional.join(' ').trim();
+  if (!task && !flags.continueConversation && !flags.conversation) {
+    throw new Error('rescue requires a task, --continue, or --session <id>');
+  }
+
+  const wantsWrite = flags.write || WRITE_WORDS.test(task);
+  if (wantsWrite) {
+    assertTrustedForWrite(process.cwd());
+  }
+
+  const agent = wantsWrite ? WRITE_AGENT : READ_ONLY_AGENT;
+  const prompt = task || 'Continue the previous opencode session for this workspace.';
+  const ocArgs = buildAgentArgs(agent, prompt, flags);
+
+  if (flags.background) {
+    return startJob('rescue', ocArgs);
+  }
+
+  return runForeground(ocArgs);
+}
+
+function status(args) {
+  const flags = parseFlags(args);
+  if (flags.positional[0]) {
+    const { meta } = findJob(flags.positional[0]);
+    printJobStatus(meta);
+    return;
+  }
+  const jobs = listJobs();
+  if (!jobs.length) {
+    console.log('no jobs for this workspace');
+    return;
+  }
+  for (const meta of jobs) {
+    printJobStatus(meta);
+  }
+}
+
+function result(args) {
+  const flags = parseFlags(args);
+  const { meta } = findJob(flags.positional[0]);
+  process.stdout.write(fs.existsSync(meta.outPath) ? fs.readFileSync(meta.outPath, 'utf8') : '');
+  const err = fs.existsSync(meta.errPath) ? fs.readFileSync(meta.errPath, 'utf8') : '';
+  if (err.trim()) {
+    process.stderr.write(err);
+  }
+}
+
+function cancel(args) {
+  const flags = parseFlags(args);
+  const { meta } = findJob(flags.positional[0]);
+  if (!isRunning(meta.pid)) {
+    console.log(`${meta.id} is not running`);
+    return;
+  }
+  process.kill(meta.pid, 'SIGTERM');
+  console.log(`cancelled ${meta.id}`);
+}
+
+function help() {
+  console.log('usage: opencode-companion.mjs <setup|review|adversarial-review|rescue|status|result|cancel> [args]');
+}
+
+export {
+  assertTrustedForWrite,
+  buildReviewContext,
+  jobDir,
+  logDir,
+  parseFlags,
+  parseInvocationArgs,
+  shellSplit,
+  trustedWorkspaces,
+};
+export { buildReviewPrompt } from './lib/prompts.mjs';

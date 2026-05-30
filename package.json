@@ -1,0 +1,21 @@
+{
+  "name": "opencode-plugin-cc",
+  "version": "0.1.0",
+  "description": "Multi-client companion plugin for delegating workflows to the local opencode CLI.",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "opencode-companion": "./plugins/opencode/scripts/opencode-companion.mjs"
+  },
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check plugins/opencode/scripts/opencode-companion.mjs",
+    "validate": "claude plugin validate --strict . && claude plugin validate --strict ./plugins/opencode",
+    "setup": "node plugins/opencode/scripts/opencode-companion.mjs setup",
+    "setup:json": "node plugins/opencode/scripts/opencode-companion.mjs setup --json"
+  },
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "opencode",
+  "displayName": "OpenCode Companion",
+  "version": "0.1.0",
+  "description": "Use the local opencode CLI from Claude Code to review code or delegate rescue tasks.",
+  "author": {
+    "name": "Eduard S."
+  },
+  "homepage": "https://github.com/udeope/opencode-plugin-cc#readme",
+  "repository": "https://github.com/udeope/opencode-plugin-cc",
+  "license": "Apache-2.0",
+  "keywords": [
+    "opencode",
+    "review",
+    "rescue",
+    "cli"
+  ]
+}

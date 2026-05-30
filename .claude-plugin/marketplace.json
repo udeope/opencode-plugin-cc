@@ -1,0 +1,30 @@
+{
+  "name": "opencode-plugin-cc",
+  "owner": {
+    "name": "Eduard S."
+  },
+  "metadata": {
+    "description": "Claude Code marketplace for the opencode companion plugin.",
+    "version": "0.1.0"
+  },
+  "plugins": [
+    {
+      "name": "opencode",
+      "displayName": "OpenCode Companion",
+      "description": "Use the local opencode CLI from Claude Code to review code or delegate rescue tasks.",
+      "version": "0.1.0",
+      "author": {
+        "name": "Eduard S."
+      },
+      "source": "./plugins/opencode",
+      "category": "developer-tools",
+      "tags": [
+        "opencode",
+        "review",
+        "delegation"
+      ],
+      "repository": "https://github.com/udeope/opencode-plugin-cc",
+      "license": "Apache-2.0"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "name": "opencode",
+  "description": "Use the local opencode CLI from Codex to review code or delegate rescue tasks.",
+  "commands": "./commands",
+  "agents": "./agents",
+  "skills": "./skills"
+}
