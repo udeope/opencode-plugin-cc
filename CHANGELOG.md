@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3
+
+### Added
+- `prune` removes finished jobs older than the retention window, along with their saved output. Running jobs are never touched, whatever their age. Available as `/opencode:prune`, and run opportunistically whenever a background job starts, so job files no longer accumulate unbounded. The window defaults to 7 days; `OPENCODE_COMPANION_RETENTION_DAYS` changes it, and `0` disables pruning.
+
 ## 0.1.2
 
 ### Fixed

@@ -18,7 +18,7 @@ import {
   trustedWorkspaces,
 } from './lib/oc.mjs';
 import { buildReviewContext } from './lib/git.mjs';
-import { findJob, isRunning, listJobs, looksLikeJobProcess, printJobStatus, startJob } from './lib/jobs.mjs';
+import { findJob, isRunning, listJobs, looksLikeJobProcess, printJobStatus, pruneJobs, startJob } from './lib/jobs.mjs';
 import { jobDir, logDir } from './lib/paths.mjs';
 import { buildReviewPrompt } from './lib/prompts.mjs';
 
@@ -72,6 +72,8 @@ async function main() {
       return result(args);
     case 'cancel':
       return cancel(args);
+    case 'prune':
+      return prune(args);
     case 'help':
     default:
       return help();
@@ -203,8 +205,14 @@ function cancel(args) {
   console.log(`cancelled ${meta.id}`);
 }
 
+function prune(args) {
+  parseFlags(args);
+  const jobs = pruneJobs();
+  console.log(`pruned ${jobs.removed} finished job(s)`);
+}
+
 function help() {
-  console.log('usage: opencode-companion.mjs <setup|review|adversarial-review|rescue|status|result|cancel> [args]');
+  console.log('usage: opencode-companion.mjs <setup|review|adversarial-review|rescue|status|result|cancel|prune> [args]');
 }
 
 export {
