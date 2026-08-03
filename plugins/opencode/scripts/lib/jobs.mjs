@@ -12,7 +12,69 @@ import { jobDir } from './paths.mjs';
 // happily resolves `../../elsewhere/file` into a read outside it.
 const JOB_ID_PATTERN = /^\d+-[0-9a-f]{6}$/;
 
+const DEFAULT_RETENTION_DAYS = 7;
+
+function retentionDays() {
+  const value = Number(process.env.OPENCODE_COMPANION_RETENTION_DAYS);
+  return Number.isFinite(value) ? value : DEFAULT_RETENTION_DAYS;
+}
+
+function safeUnlink(filePath) {
+  if (!filePath) return;
+  try {
+    fs.unlinkSync(filePath);
+  } catch {
+    // already gone or not removable; ignore
+  }
+}
+
+function readMeta(metaPath) {
+  try {
+    return JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+// Remove finished jobs older than the retention window, along with their .out
+// and .err files. Running jobs are never touched, whatever their age. Set
+// OPENCODE_COMPANION_RETENTION_DAYS to 0 or less to disable pruning entirely.
+function pruneJobs() {
+  const days = retentionDays();
+  const dir = jobDir();
+  if (days <= 0 || !fs.existsSync(dir)) return { removed: 0 };
+  const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+  let removed = 0;
+  for (const file of fs.readdirSync(dir)) {
+    if (!file.endsWith('.json')) continue;
+    const metaPath = path.join(dir, file);
+    const meta = readMeta(metaPath);
+    if (!meta) {
+      // Unreadable metadata: the .out/.err siblings are unreachable anyway.
+      safeUnlink(metaPath);
+      removed += 1;
+      continue;
+    }
+    const startedAt = Date.parse(meta.startedAt || '') || 0;
+    if (startedAt && startedAt < cutoff && !isRunning(meta.pid)) {
+      safeUnlink(meta.outPath);
+      safeUnlink(meta.errPath);
+      safeUnlink(metaPath);
+      removed += 1;
+    }
+  }
+  return { removed };
+}
+
 function startJob(kind, ocArgs) {
+  // Opportunistic cleanup so finished jobs don't accumulate unbounded; never let
+  // a pruning failure block starting a new job.
+  try {
+    pruneJobs();
+  } catch {
+    // best-effort only
+  }
+
   const dir = jobDir();
   fs.mkdirSync(dir, { recursive: true });
   const id = `${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
@@ -89,4 +151,4 @@ function printJobStatus(meta) {
   console.log(`${meta.id}\t${meta.kind}\tpid=${meta.pid}\t${isRunning(meta.pid) ? 'running' : 'finished'}\t${meta.startedAt}`);
 }
 
-export { JOB_ID_PATTERN, findJob, isRunning, listJobs, looksLikeJobProcess, printJobStatus, startJob };
+export { JOB_ID_PATTERN, findJob, isRunning, listJobs, looksLikeJobProcess, printJobStatus, pruneJobs, startJob };

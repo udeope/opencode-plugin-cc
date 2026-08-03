@@ -62,6 +62,7 @@ Then verify:
 | `/opencode:status` | Show background job status. |
 | `/opencode:result` | Show saved output for a job id. |
 | `/opencode:cancel` | Cancel a running job. |
+| `/opencode:prune` | Remove finished jobs past the retention window. |
 
 ## Read-only vs write
 
@@ -88,6 +89,11 @@ When unset, writes are unrestricted and opencode's own `build` permission model 
 Pass `--background` to `review`, `adversarial-review`, or `rescue` to run without blocking.
 Job metadata and logs are stored under a per-workspace directory
 (`$OPENCODE_COMPANION_DATA`, then `$CLAUDE_PLUGIN_DATA`, then the OS temp dir).
+
+Finished jobs are cleaned up after 7 days. Starting a background job prunes
+opportunistically, and `/opencode:prune` reclaims space sooner. Running jobs are
+never removed, whatever their age. Set `OPENCODE_COMPANION_RETENTION_DAYS` to
+change the window, or to `0` to keep everything.
 
 ## Other options
 

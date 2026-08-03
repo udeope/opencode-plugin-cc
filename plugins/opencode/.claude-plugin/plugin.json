@@ -1,7 +1,7 @@
 {
   "name": "opencode",
   "displayName": "OpenCode Companion",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Use the local opencode CLI from Claude Code to review code or delegate rescue tasks.",
   "author": {
     "name": "Eduard S."

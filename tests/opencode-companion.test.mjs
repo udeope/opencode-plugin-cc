@@ -9,12 +9,13 @@ import {
   assertTrustedForWrite,
   buildReviewContext,
   buildReviewPrompt,
+  jobDir,
   parseFlags,
   parseInvocationArgs,
   shellSplit,
   trustedWorkspaces,
 } from '../plugins/opencode/scripts/opencode-companion.mjs';
-import { JOB_ID_PATTERN, findJob } from '../plugins/opencode/scripts/lib/jobs.mjs';
+import { JOB_ID_PATTERN, findJob, pruneJobs } from '../plugins/opencode/scripts/lib/jobs.mjs';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
 const companion = path.join(repoRoot, 'plugins', 'opencode', 'scripts', 'opencode-companion.mjs');
@@ -140,6 +141,65 @@ test('runs when invoked through a symlinked bin (npm global install)', () => {
     assert.equal(res.status, 0);
     assert.match(res.stdout, /usage: opencode-companion\.mjs/);
   } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('pruneJobs removes finished jobs past the window and keeps the rest', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-prune-'));
+  const prev = process.env.OPENCODE_COMPANION_DATA;
+  process.env.OPENCODE_COMPANION_DATA = dir;
+  try {
+    const jobs = jobDir();
+    fs.mkdirSync(jobs, { recursive: true });
+    const day = 24 * 60 * 60 * 1000;
+
+    const write = (id, startedAt, pid) => {
+      const outPath = path.join(jobs, `${id}.out`);
+      const errPath = path.join(jobs, `${id}.err`);
+      fs.writeFileSync(outPath, 'out');
+      fs.writeFileSync(errPath, '');
+      fs.writeFileSync(path.join(jobs, `${id}.json`),
+        JSON.stringify({ id, kind: 'review', pid, startedAt, outPath, errPath }));
+    };
+
+    // Old and finished: pid 999999 is not a live process.
+    write('1000000000000-aaaaaa', new Date(Date.now() - 30 * day).toISOString(), 999999);
+    // Old but still running: our own pid, so it must survive.
+    write('1000000000001-bbbbbb', new Date(Date.now() - 30 * day).toISOString(), process.pid);
+    // Recent and finished: inside the window, must survive.
+    write('1000000000002-cccccc', new Date(Date.now() - day).toISOString(), 999999);
+
+    assert.equal(pruneJobs().removed, 1);
+    assert.equal(fs.existsSync(path.join(jobs, '1000000000000-aaaaaa.json')), false);
+    assert.equal(fs.existsSync(path.join(jobs, '1000000000000-aaaaaa.out')), false, 'output goes with it');
+    assert.equal(fs.existsSync(path.join(jobs, '1000000000001-bbbbbb.json')), true, 'running job survives');
+    assert.equal(fs.existsSync(path.join(jobs, '1000000000002-cccccc.json')), true, 'recent job survives');
+  } finally {
+    if (prev === undefined) delete process.env.OPENCODE_COMPANION_DATA;
+    else process.env.OPENCODE_COMPANION_DATA = prev;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('pruneJobs is disabled when the retention window is zero', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-prune-off-'));
+  const prevData = process.env.OPENCODE_COMPANION_DATA;
+  const prevDays = process.env.OPENCODE_COMPANION_RETENTION_DAYS;
+  process.env.OPENCODE_COMPANION_DATA = dir;
+  process.env.OPENCODE_COMPANION_RETENTION_DAYS = '0';
+  try {
+    const jobs = jobDir();
+    fs.mkdirSync(jobs, { recursive: true });
+    fs.writeFileSync(path.join(jobs, '1000000000000-aaaaaa.json'),
+      JSON.stringify({ id: '1000000000000-aaaaaa', pid: 999999, startedAt: '2000-01-01T00:00:00Z' }));
+    assert.equal(pruneJobs().removed, 0);
+    assert.equal(fs.existsSync(path.join(jobs, '1000000000000-aaaaaa.json')), true);
+  } finally {
+    if (prevData === undefined) delete process.env.OPENCODE_COMPANION_DATA;
+    else process.env.OPENCODE_COMPANION_DATA = prevData;
+    if (prevDays === undefined) delete process.env.OPENCODE_COMPANION_RETENTION_DAYS;
+    else process.env.OPENCODE_COMPANION_RETENTION_DAYS = prevDays;
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
