@@ -1,8 +1,6 @@
 // Argument parsing for the companion CLI.
 // Splits invocation strings, normalizes flags, and isolates positional text.
 
-const WRITE_FLAGS = new Set(['--write', '-w']);
-
 function shellSplit(input) {
   const tokens = [];
   const pattern = /"([^"]*)"|'([^']*)'|(\S+)/g;
@@ -22,12 +20,21 @@ function parseInvocationArgs(argv) {
   return argv;
 }
 
+// Flags are only recognised before the first positional token, or before an
+// explicit `--`. Everything from there on is prompt text and is passed through
+// untouched.
+//
+// Slash commands hand the whole invocation over as one string, so the task text
+// is tokenized alongside the flags. Scanning the entire token list would let a
+// task like "explain what the --write flag does" both silently escalate to the
+// write agent and lose the word from the prompt the model receives.
 function parseFlags(args) {
   const flags = {
     json: false,
     authCheck: false,
     background: false,
     write: false,
+    readOnly: false,
     base: null,
     model: null,
     continueConversation: false,
@@ -35,8 +42,16 @@ function parseFlags(args) {
     positional: [],
   };
 
-  for (let i = 0; i < args.length; i += 1) {
+  let i = 0;
+  for (; i < args.length; i += 1) {
     const arg = args[i];
+
+    if (arg === '--') {
+      i += 1;
+      break;
+    }
+
+    let recognised = true;
     switch (arg) {
       case '--json':
         flags.json = true;
@@ -50,6 +65,10 @@ function parseFlags(args) {
       case '--write':
       case '-w':
         flags.write = true;
+        break;
+      case '--read-only':
+      case '--readonly':
+        flags.readOnly = true;
         break;
       case '--base':
         flags.base = args[i + 1] || null;
@@ -70,11 +89,14 @@ function parseFlags(args) {
         i += 1;
         break;
       default:
-        flags.positional.push(arg);
+        recognised = false;
     }
+
+    if (!recognised) break;
   }
 
+  flags.positional = args.slice(i);
   return flags;
 }
 
-export { WRITE_FLAGS, parseFlags, parseInvocationArgs, shellSplit };
+export { parseFlags, parseInvocationArgs, shellSplit };
