@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 
 import {
@@ -10,6 +14,9 @@ import {
   shellSplit,
   trustedWorkspaces,
 } from '../plugins/opencode/scripts/opencode-companion.mjs';
+
+const repoRoot = path.resolve(import.meta.dirname, '..');
+const companion = path.join(repoRoot, 'plugins', 'opencode', 'scripts', 'opencode-companion.mjs');
 
 test('parseFlags parses review flags and positionals', () => {
   const flags = parseFlags(['--background', '--base', 'main', 'extra', 'words']);
@@ -63,4 +70,17 @@ test('buildReviewPrompt includes context and extra', () => {
   const prompt = buildReviewPrompt({ adversarial: false, context: 'CTX', extra: 'EXTRA' });
   assert.match(prompt, /CTX/);
   assert.match(prompt, /EXTRA/);
+});
+
+test('runs when invoked through a symlinked bin (npm global install)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-test-'));
+  try {
+    const link = path.join(dir, 'opencode-companion');
+    fs.symlinkSync(companion, link);
+    const res = spawnSync(process.execPath, [link, 'help'], { encoding: 'utf8' });
+    assert.equal(res.status, 0);
+    assert.match(res.stdout, /usage: opencode-companion\.mjs/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

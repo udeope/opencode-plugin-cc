@@ -6,7 +6,7 @@ agent: build
 Run this command from the current workspace and return stdout verbatim:
 
 ```bash
-node "${OPENCODE_COMPANION_ROOT:-.}/plugins/opencode/scripts/opencode-companion.mjs" setup "$ARGUMENTS"
+opencode-companion setup "$ARGUMENTS"
 ```
 
 Do not modify files.
