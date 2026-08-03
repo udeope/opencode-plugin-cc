@@ -18,7 +18,7 @@ import {
   trustedWorkspaces,
 } from './lib/oc.mjs';
 import { buildReviewContext } from './lib/git.mjs';
-import { findJob, isRunning, listJobs, printJobStatus, startJob } from './lib/jobs.mjs';
+import { findJob, isRunning, listJobs, looksLikeJobProcess, printJobStatus, startJob } from './lib/jobs.mjs';
 import { jobDir, logDir } from './lib/paths.mjs';
 import { buildReviewPrompt } from './lib/prompts.mjs';
 
@@ -34,9 +34,27 @@ if (invokedAsScript) {
   });
 }
 
+// Read the invocation from stdin when `--stdin` is present. Slash commands feed
+// the arguments through a quoted heredoc, so the shell never interprets what the
+// user typed: quotes, backticks and `$(...)` reach the parser as plain text.
+function readInvocation(argv) {
+  const stdinIndex = argv.indexOf('--stdin');
+  if (stdinIndex === -1) {
+    return parseInvocationArgs(argv);
+  }
+  let text = '';
+  try {
+    text = fs.readFileSync(0, 'utf8').trim();
+  } catch {
+    text = '';
+  }
+  const rest = argv.filter((arg) => arg !== '--stdin');
+  return [...rest, ...(text ? parseInvocationArgs([text]) : [])];
+}
+
 async function main() {
   const action = process.argv[2] || 'help';
-  const args = parseInvocationArgs(process.argv.slice(3));
+  const args = readInvocation(process.argv.slice(3));
 
   switch (action) {
     case 'setup':
@@ -125,7 +143,9 @@ async function runRescue(args) {
     throw new Error('rescue requires a task, --continue, or --session <id>');
   }
 
-  const wantsWrite = flags.write || WRITE_WORDS.test(task);
+  // --read-only wins over both --write and the WRITE_WORDS heuristic, which
+  // false-positives on phrases like "write a summary" or "update the docstring".
+  const wantsWrite = !flags.readOnly && (flags.write || WRITE_WORDS.test(task));
   if (wantsWrite) {
     assertTrustedForWrite(process.cwd());
   }
@@ -173,6 +193,10 @@ function cancel(args) {
   const { meta } = findJob(flags.positional[0]);
   if (!isRunning(meta.pid)) {
     console.log(`${meta.id} is not running`);
+    return;
+  }
+  if (!looksLikeJobProcess(meta.pid)) {
+    console.log(`${meta.id} is not running (pid ${meta.pid} now belongs to another process)`);
     return;
   }
   process.kill(meta.pid, 'SIGTERM');

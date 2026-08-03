@@ -67,6 +67,12 @@ Then verify:
 
 opencode has no `--sandbox` flag. Read-only work runs on the built-in **`plan`** agent (no file modifications). A rescue task runs on the **`build`** agent (full read/write/execute) when you pass `--write` or the task contains a write verb (fix, apply, edit, implement, refactor, create, delete, ...).
 
+Pass `--read-only` to force the `plan` agent regardless. The write-verb list is English-only and matches whole words, so it both misses other languages and fires on innocent phrasing like "write a summary" — `--read-only` is the way to settle it.
+
+"Read-only" means the agent does not modify files. It can still run shell commands, so it is not a sandbox.
+
+Flags are only recognised before the task text (or before a `--` separator). A task that mentions a flag by name, as in "explain what the `--write` flag does", stays part of the prompt instead of becoming one.
+
 ### Optional write gate
 
 Set `OPENCODE_COMPANION_TRUSTED` to a path-delimited list of directories to restrict writes to those workspaces:

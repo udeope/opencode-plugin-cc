@@ -3,9 +3,14 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 
 import { jobDir } from './paths.mjs';
+
+// Ids are minted by startJob as `<epoch-ms>-<6 hex>`. Validating on the way back
+// in keeps a caller-supplied id from escaping the job directory: `path.join`
+// happily resolves `../../elsewhere/file` into a read outside it.
+const JOB_ID_PATTERN = /^\d+-[0-9a-f]{6}$/;
 
 function startJob(kind, ocArgs) {
   const dir = jobDir();
@@ -51,6 +56,7 @@ function listJobs() {
 
 function findJob(id) {
   if (!id) throw new Error('job id is required');
+  if (!JOB_ID_PATTERN.test(id)) throw new Error(`invalid job id: ${id}`);
   const dir = jobDir();
   const metaPath = path.join(dir, `${id}.json`);
   if (!fs.existsSync(metaPath)) throw new Error(`job not found: ${id}`);
@@ -67,8 +73,20 @@ function isRunning(pid) {
   }
 }
 
+// A finished job's pid can be recycled by the OS, and cancel would then signal
+// whatever inherited the number. Confirm the process still looks like the run we
+// started before signalling it.
+// ponytail: matches on the command line, so a *different* opencode process that
+// took the same pid would still pass. Compare process start times if that ever
+// stops being good enough.
+function looksLikeJobProcess(pid) {
+  const result = spawnSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8' });
+  if (result.status !== 0) return false;
+  return result.stdout.includes('opencode');
+}
+
 function printJobStatus(meta) {
   console.log(`${meta.id}\t${meta.kind}\tpid=${meta.pid}\t${isRunning(meta.pid) ? 'running' : 'finished'}\t${meta.startedAt}`);
 }
 
-export { findJob, isRunning, listJobs, printJobStatus, startJob };
+export { JOB_ID_PATTERN, findJob, isRunning, listJobs, looksLikeJobProcess, printJobStatus, startJob };
